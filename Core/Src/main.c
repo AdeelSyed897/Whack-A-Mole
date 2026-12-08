@@ -37,6 +37,14 @@
 
 /* Private typedef -----------------------------------------------------------*/
 /* USER CODE BEGIN PTD */
+  typedef enum {
+      WELCOME,
+      COUNTDOWN,
+      PLAYING,
+      PAUSED,
+      WIN,
+      LOSE
+  } GameState;
 
 /* USER CODE END PTD */
 
@@ -67,6 +75,9 @@ TIM_HandleTypeDef htim1;
 
 /* USER CODE BEGIN PV */
 
+GameState gameState = WELCOME;
+uint32_t lastButtonState = TFTSHIELD_BUTTON_ALL;
+
 Buzzer buzzer1 = {
   &htim1,
   TIM_CHANNEL_1,
@@ -93,6 +104,25 @@ static void MX_TIM1_Init(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
+void showWelcome(void) {
+    gameState = WELCOME;
+    buzzerDisable(&buzzer1);
+
+    Display_fillScreen(ST7735_BLACK);
+
+    Display_setTextSize(2, 2);
+    Display_setTextColor(ST7735_WHITE);
+    Display_setCursor(8, 25);
+    Display_print("WHACK-A-MOLE");
+
+    Display_setTextSize(1, 1);
+    Display_setCursor(32, 48);
+    Display_print("ECE 2049 - Lab 3");
+
+    Display_setTextColor(ST7735_YELLOW);
+    Display_setCursor(32, 95);
+    Display_print("Press A to Start");
+}
 
 /* USER CODE END 0 */
 
@@ -191,6 +221,34 @@ int main(void)
   TFTShield18_setBacklight(TFTSHIELD_BACKLIGHT_ON);
 
   /* Place extra user setup code here */
+  showWelcome();
+
+  while (1) {
+      uint32_t buttons = TFTShield18_readButtons();
+
+      uint32_t newPresses = lastButtonState & ~buttons;
+      lastButtonState = buttons;
+
+      if (newPresses & TFTSHIELD_BUTTON_1) {
+          if (gameState == WELCOME) {
+              gameState = PLAYING;
+
+              Display_fillScreen(ST7735_BLACK);
+              Display_setTextSize(2, 2);
+              Display_setTextColor(ST7735_WHITE);
+              Display_setCursor(20, 50);
+              Display_print("PLAYING!");
+          }
+          else {
+              showWelcome();
+          }
+      }
+
+    /* USER CODE END WHILE */
+
+    /* USER CODE BEGIN 3 */
+  }
+/* USER CODE END 3 */
 
   Display_setTextSize(1, 1);
   Display_setTextColor(ST7735_BLACK);
