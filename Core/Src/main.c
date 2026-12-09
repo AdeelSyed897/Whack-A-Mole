@@ -46,6 +46,14 @@
       Note note;
   } BoardSquare;
 
+  typedef struct {
+      int square;
+      int rows;
+      uint32_t spawnedAt;
+      uint32_t visibleMs;
+      bool golden;
+  } Mole;
+
   typedef enum {
       WELCOME,
       COUNTDOWN,
@@ -71,6 +79,8 @@
 #define MOLE_STEP_MS 8U
 #define MOLE_TRAVEL_MS (MOLE_HEIGHT * MOLE_STEP_MS)
 #define MOLE_GAP_MS 300U
+#define GOLDEN_SPAWN_ODDS 5U
+#define GOLDEN_POINTS 3
 #define BUTTON_DEBOUNCE_MS 25U
 #define FEEDBACK_BEEP_MS 100U
 #define ROUND_TUNE_LENGTH 3
@@ -294,19 +304,19 @@ static int16_t squareY(int index) {
     return 16 + (index / BOARD_COLUMNS) * SQUARE_SPACING;
 }
 
-static void drawMole(int index, int visibleRows) {
+static void drawMole(int index, int visibleRows, bool golden) {
     static uint16_t pixels[MOLE_HEIGHT * MOLE_WIDTH];
-    uint16_t brown = Display_color565(135, 83, 48);
-    uint16_t pink = Display_color565(255, 150, 170);
+    uint16_t body = golden ? Display_color565(255, 174, 0) : Display_color565(135, 83, 48);
+    uint16_t nose = golden ? Display_color565(145, 66, 0) : Display_color565(255, 150, 170);
     const struct {
         int x, y, width, height;
         uint16_t color;
     } parts[] = {
-        {4, 0, 16, 4, brown},
-        {0, 4, MOLE_WIDTH, 16, brown},
+        {4, 0, 16, 4, body},
+        {0, 4, MOLE_WIDTH, 16, body},
         {6, 7, 2, 3, ST7735_BLACK},
         {16, 7, 2, 3, ST7735_BLACK},
-        {10, 11, 4, 3, pink},
+        {10, 11, 4, 3, nose},
         {10, 15, 4, 3, ST7735_WHITE}
     };
 
@@ -326,17 +336,74 @@ static void drawMole(int index, int visibleRows) {
                           pixels, MOLE_WIDTH, MOLE_HEIGHT);
 }
 
-static void drawSquare(int index, bool selected, int moleRows) {
+static Mole *moleAtSquare(Mole *regular, Mole *golden, int index) {
+    if (regular->square == index) {
+        return regular;
+    }
+    if (golden->square == index) {
+        return golden;
+    }
+    return NULL;
+}
+
+static void drawSquare(int index, bool selected, const Mole *mole) {
     int16_t x = squareX(index);
     int16_t y = squareY(index);
 
     Display_fillRect(x, y, SQUARE_SIZE, SQUARE_SIZE, board[index].color);
-    if (moleRows > 0) {
-        drawMole(index, moleRows);
+    if (mole != NULL && mole->rows > 0) {
+        drawMole(index, mole->rows, mole->golden);
     }
     if (selected) {
         Display_drawRect(x + 3, y + 3, SQUARE_SIZE - 6, SQUARE_SIZE - 6, ST7735_BLACK);
         Display_drawRect(x + 4, y + 4, SQUARE_SIZE - 8, SQUARE_SIZE - 8, ST7735_WHITE);
+    }
+}
+
+static void removeMole(Mole *mole) {
+    drawMole(mole->square, 0, mole->golden);
+    mole->square = -1;
+    mole->rows = 0;
+}
+
+static bool updateMole(Mole *mole, uint32_t now) {
+    if (mole->square < 0) {
+        return false;
+    }
+
+    uint32_t elapsed = now - mole->spawnedAt;
+    if (elapsed >= mole->visibleMs + MOLE_TRAVEL_MS) {
+        removeMole(mole);
+        return true;
+    }
+
+    int nextRows = MOLE_HEIGHT;
+    if (elapsed < MOLE_TRAVEL_MS) {
+        nextRows = (int)(elapsed / MOLE_STEP_MS);
+    }
+    else if (elapsed >= mole->visibleMs) {
+        nextRows -= (int)((elapsed - mole->visibleMs) / MOLE_STEP_MS);
+    }
+    if (nextRows != mole->rows) {
+        drawMole(mole->square, nextRows, mole->golden);
+        mole->rows = nextRows;
+    }
+    return false;
+}
+
+static void spawnMoles(Mole *regular, Mole *golden, uint32_t visibleMs, uint32_t randomNumber) {
+    uint32_t now = HAL_GetTick();
+    int regularSquare = (int)(randomNumber % BOARD_SIZE);
+    *regular = (Mole){.square = regularSquare, .spawnedAt = now, .visibleMs = visibleMs};
+
+    uint32_t bonusRoll = randomNumber / BOARD_SIZE;
+    if (bonusRoll % GOLDEN_SPAWN_ODDS == 0U) {
+        int goldenSquare = (int)((bonusRoll / GOLDEN_SPAWN_ODDS) % (BOARD_SIZE - 1));
+        if (goldenSquare >= regularSquare) {
+            goldenSquare++;
+        }
+        *golden = (Mole){.square = goldenSquare, .spawnedAt = now,
+                         .visibleMs = visibleMs * 3U / 4U, .golden = true};
     }
 }
 
@@ -488,10 +555,10 @@ int main(void)
   uint32_t countdownShown = 0;
   uint32_t beepStarted = 0;
   int nextTuneNote = ROUND_TUNE_LENGTH;
-  uint32_t moleChangedAt = 0;
+  uint32_t spawnGapStarted = 0;
   int selectedSquare = -1;
-  int moleSquare = -1;
-  int moleRows = 0;
+  Mole regularMole = {.square = -1};
+  Mole goldenMole = {.square = -1};
   int lives = STARTING_LIVES;
   int score = 0;
 
@@ -533,17 +600,17 @@ int main(void)
           if (elapsedSeconds >= 3U) {
               gameState = PLAYING;
               selectedSquare = 0;
-              moleSquare = -1;
-              moleRows = 0;
+              regularMole.square = -1;
+              goldenMole.square = -1;
               lives = STARTING_LIVES;
               score = 0;
               Display_fillScreen(ST7735_BLACK);
               showLives(lives);
               showScore(score);
               for (int i = 0; i < BOARD_SIZE; i++) {
-                  drawSquare(i, i == selectedSquare, 0);
+                  drawSquare(i, i == selectedSquare, NULL);
               }
-              moleChangedAt = HAL_GetTick();
+              spawnGapStarted = HAL_GetTick();
           }
           else {
               uint32_t secondsLeft = 3U - elapsedSeconds;
@@ -564,9 +631,9 @@ int main(void)
 
       if (gameState == PLAYING && pressedSquare >= 0) {
           if (pressedSquare != selectedSquare) {
-              drawSquare(selectedSquare, false, selectedSquare == moleSquare ? moleRows : 0);
+              drawSquare(selectedSquare, false, moleAtSquare(&regularMole, &goldenMole, selectedSquare));
               selectedSquare = pressedSquare;
-              drawSquare(selectedSquare, true, selectedSquare == moleSquare ? moleRows : 0);
+              drawSquare(selectedSquare, true, moleAtSquare(&regularMole, &goldenMole, selectedSquare));
           }
 
           feedbackNote = board[pressedSquare].note;
@@ -574,9 +641,11 @@ int main(void)
 
       if (gameState == PLAYING) {
           int previousLives = lives;
-          uint32_t elapsed = HAL_GetTick() - moleChangedAt;
+          uint32_t now = HAL_GetTick();
+          bool hadMoles = regularMole.square >= 0 || goldenMole.square >= 0;
           bool swing = (newPresses & TFTSHIELD_BUTTON_2) != 0;
-          bool hit = swing && moleSquare == selectedSquare && moleRows > 0 && elapsed < moleVisibleMs;
+          Mole *target = moleAtSquare(&regularMole, &goldenMole, selectedSquare);
+          bool hit = swing && target != NULL && target->rows > 0 && now - target->spawnedAt < target->visibleMs;
           if (swing) {
               feedbackNote = hit ? NOTE_G_SHARP : NOTE_B_FLAT;
               if (!hit) {
@@ -585,45 +654,30 @@ int main(void)
           }
 
           if (hit) {
-              score++;
+              score += target->golden ? GOLDEN_POINTS : 1;
               if (score > highScore) {
                   highScore = score;
               }
-              drawMole(moleSquare, 0);
-              moleRows = 0;
-              moleSquare = -1;
-              moleChangedAt = HAL_GetTick();
+              removeMole(target);
           }
-          else if (moleSquare >= 0) {
-              int nextRows = MOLE_HEIGHT;
-              if (elapsed < MOLE_TRAVEL_MS) {
-                  nextRows = (int)(elapsed / MOLE_STEP_MS);
-              }
-              else if (elapsed >= moleVisibleMs + MOLE_TRAVEL_MS) {
-                  nextRows = 0;
-              }
-              else if (elapsed >= moleVisibleMs) {
-                  nextRows -= (int)((elapsed - moleVisibleMs) / MOLE_STEP_MS);
-              }
+          if (updateMole(&regularMole, now) && lives > 0) {
+              lives--;
+          }
+          if (updateMole(&goldenMole, now) && lives > 0) {
+              lives--;
+          }
 
-              if (nextRows != moleRows) {
-                  drawMole(moleSquare, nextRows);
-                  moleRows = nextRows;
+          if (regularMole.square < 0 && goldenMole.square < 0) {
+              if (hadMoles) {
+                  spawnGapStarted = HAL_GetTick();
               }
-              if (elapsed >= moleVisibleMs + MOLE_TRAVEL_MS) {
-                  moleSquare = -1;
-                  moleChangedAt = HAL_GetTick();
-                  if (lives > 0) {
-                      lives--;
+              else if (now - spawnGapStarted >= MOLE_GAP_MS && lives > 0) {
+                  uint32_t randomNumber;
+                  if (HAL_RNG_GenerateRandomNumber(&hrng, &randomNumber) == HAL_OK) {
+                      spawnMoles(&regularMole, &goldenMole, moleVisibleMs, randomNumber);
                   }
+                  spawnGapStarted = HAL_GetTick();
               }
-          }
-          else if (moleSquare < 0 && elapsed >= MOLE_GAP_MS) {
-              uint32_t randomNumber;
-              if (HAL_RNG_GenerateRandomNumber(&hrng, &randomNumber) == HAL_OK) {
-                  moleSquare = (int)(randomNumber % BOARD_SIZE);
-              }
-              moleChangedAt = HAL_GetTick();
           }
 
           if (score >= WIN_SCORE || lives == 0) {
