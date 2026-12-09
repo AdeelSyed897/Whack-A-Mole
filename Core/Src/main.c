@@ -65,12 +65,14 @@
 #define SQUARE_SPACING 52
 #define MOLE_WIDTH 24
 #define MOLE_HEIGHT 20
-#define MOLE_VISIBLE_MS 2500U
+#define DIFFICULTY_SAMPLE_MS 50U
+#define POT_ADC_COUNTS 4096U
 #define MOLE_STEP_MS 8U
 #define MOLE_TRAVEL_MS (MOLE_HEIGHT * MOLE_STEP_MS)
 #define MOLE_GAP_MS 300U
 #define BUTTON_DEBOUNCE_MS 25U
 #define FEEDBACK_BEEP_MS 100U
+#define ROUND_TUNE_LENGTH 3
 #define STARTING_LIVES 3
 #define WIN_SCORE 5
 
@@ -108,6 +110,22 @@ static const BoardSquare board[BOARD_SIZE] = {
   {GPIOB, GPIO_PIN_13, ST7735_RED,    NOTE_C}
 };
 
+static const Note winTune[ROUND_TUNE_LENGTH] = {NOTE_C, NOTE_E, NOTE_G};
+static const Note loseTune[ROUND_TUNE_LENGTH] = {NOTE_G, NOTE_D, NOTE_A};
+
+static const struct {
+    const char *label;
+    uint32_t moleVisibleMs;
+} difficulties[] = {
+    {"Easy", 2500U},
+    {"Medium", 2000U},
+    {"Hard", 1600U}
+};
+
+#ifdef HAL_ADC_MODULE_ENABLED
+extern ADC_HandleTypeDef hadc1;
+#endif
+
 GameState gameState = WELCOME;
 uint32_t lastButtonState = TFTSHIELD_BUTTON_ALL;
 
@@ -144,7 +162,31 @@ static void showHighScore(int highScore, int16_t y) {
     Display_print(label);
 }
 
-static void showWelcome(int highScore) {
+static unsigned int readDifficulty(unsigned int current) {
+#ifdef HAL_ADC_MODULE_ENABLED
+    if (HAL_ADC_Start(&hadc1) == HAL_OK) {
+        if (HAL_ADC_PollForConversion(&hadc1, 2U) == HAL_OK) {
+            uint32_t sample = HAL_ADC_GetValue(&hadc1);
+            if (sample < POT_ADC_COUNTS) {
+                current = sample * (sizeof(difficulties) / sizeof(difficulties[0])) / POT_ADC_COUNTS;
+            }
+        }
+        HAL_ADC_Stop(&hadc1);
+    }
+#endif
+    return current;
+}
+
+static void showDifficulty(unsigned int difficulty) {
+    char label[24];
+    snprintf(label, sizeof(label), "Difficulty: %-6s", difficulties[difficulty].label);
+    Display_setTextSize(1, 1);
+    Display_setTextColorWithBg(ST7735_WHITE, ST7735_BLACK);
+    Display_setCursor(26, 81);
+    Display_print(label);
+}
+
+static void showWelcome(int highScore, unsigned int difficulty) {
     gameState = WELCOME;
     buzzerDisable(&buzzer1);
 
@@ -159,6 +201,7 @@ static void showWelcome(int highScore) {
     Display_setCursor(32, 48);
     Display_print("ECE 2049 - Lab 3");
     showHighScore(highScore, 68);
+    showDifficulty(difficulty);
 
     Display_setTextColor(ST7735_YELLOW);
     Display_setCursor(32, 95);
@@ -397,11 +440,15 @@ int main(void)
 
   /* Place extra user setup code here */
   int highScore = 0;
-  showWelcome(highScore);
+  unsigned int difficulty = readDifficulty(0);
+  uint32_t difficultySampledAt = HAL_GetTick();
+  uint32_t moleVisibleMs = difficulties[difficulty].moleVisibleMs;
+  showWelcome(highScore, difficulty);
 
   uint32_t countdownStart = 0;
   uint32_t countdownShown = 0;
   uint32_t beepStarted = 0;
+  int nextTuneNote = ROUND_TUNE_LENGTH;
   uint32_t moleChangedAt = 0;
   int selectedSquare = -1;
   int moleSquare = -1;
@@ -417,8 +464,18 @@ int main(void)
       uint32_t newPresses = lastButtonState & ~buttons;
       lastButtonState = buttons;
 
+      if (gameState == WELCOME && HAL_GetTick() - difficultySampledAt >= DIFFICULTY_SAMPLE_MS) {
+          unsigned int updatedDifficulty = readDifficulty(difficulty);
+          difficultySampledAt = HAL_GetTick();
+          if (updatedDifficulty != difficulty) {
+              difficulty = updatedDifficulty;
+              showDifficulty(difficulty);
+          }
+      }
+
       if (newPresses & TFTSHIELD_BUTTON_1) {
           if (gameState == WELCOME) {
+              moleVisibleMs = difficulties[difficulty].moleVisibleMs;
               gameState = COUNTDOWN;
               Display_fillScreen(ST7735_BLACK);
               showCountdown(3);
@@ -426,7 +483,9 @@ int main(void)
               countdownStart = HAL_GetTick();
           }
           else {
-              showWelcome(highScore);
+              difficulty = readDifficulty(difficulty);
+              difficultySampledAt = HAL_GetTick();
+              showWelcome(highScore, difficulty);
           }
       }
 
@@ -478,7 +537,7 @@ int main(void)
           int previousLives = lives;
           uint32_t elapsed = HAL_GetTick() - moleChangedAt;
           bool swing = (newPresses & TFTSHIELD_BUTTON_2) != 0;
-          bool hit = swing && moleSquare == selectedSquare && moleRows > 0 && elapsed < MOLE_VISIBLE_MS;
+          bool hit = swing && moleSquare == selectedSquare && moleRows > 0 && elapsed < moleVisibleMs;
           if (swing) {
               feedbackNote = hit ? NOTE_G_SHARP : NOTE_B_FLAT;
               if (!hit) {
@@ -501,18 +560,18 @@ int main(void)
               if (elapsed < MOLE_TRAVEL_MS) {
                   nextRows = (int)(elapsed / MOLE_STEP_MS);
               }
-              else if (elapsed >= MOLE_VISIBLE_MS + MOLE_TRAVEL_MS) {
+              else if (elapsed >= moleVisibleMs + MOLE_TRAVEL_MS) {
                   nextRows = 0;
               }
-              else if (elapsed >= MOLE_VISIBLE_MS) {
-                  nextRows -= (int)((elapsed - MOLE_VISIBLE_MS) / MOLE_STEP_MS);
+              else if (elapsed >= moleVisibleMs) {
+                  nextRows -= (int)((elapsed - moleVisibleMs) / MOLE_STEP_MS);
               }
 
               if (nextRows != moleRows) {
                   drawMole(moleSquare, nextRows);
                   moleRows = nextRows;
               }
-              if (elapsed >= MOLE_VISIBLE_MS + MOLE_TRAVEL_MS) {
+              if (elapsed >= moleVisibleMs + MOLE_TRAVEL_MS) {
                   moleSquare = -1;
                   moleChangedAt = HAL_GetTick();
                   if (lives > 0) {
@@ -528,11 +587,9 @@ int main(void)
               moleChangedAt = HAL_GetTick();
           }
 
-          if (score >= WIN_SCORE) {
-              showRoundEnd(WIN, highScore);
-          }
-          else if (lives == 0) {
-              showRoundEnd(LOSE, highScore);
+          if (score >= WIN_SCORE || lives == 0) {
+              showRoundEnd(score >= WIN_SCORE ? WIN : LOSE, highScore);
+              nextTuneNote = 0;
           }
           else {
               if (hit) {
@@ -542,6 +599,12 @@ int main(void)
                   showLives(lives);
               }
           }
+      }
+
+      if ((gameState == WIN || gameState == LOSE) && nextTuneNote < ROUND_TUNE_LENGTH &&
+          (nextTuneNote == 0 || !buzzer1.currBuzzerState)) {
+          const Note *tune = gameState == WIN ? winTune : loseTune;
+          feedbackNote = tune[nextTuneNote++];
       }
 
       if (feedbackNote != 0) {
