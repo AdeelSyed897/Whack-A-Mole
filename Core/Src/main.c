@@ -22,6 +22,8 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 
+#include <stdio.h>
+
 #include "Adafruit_ST7735_Macros.h"
 #include "Adafruit_TFTShield18_Macros.h"
 #include "dwt_module.h"
@@ -69,6 +71,7 @@
 #define BUTTON_DEBOUNCE_MS 25U
 #define FEEDBACK_BEEP_MS 100U
 #define STARTING_LIVES 3
+#define WIN_SCORE 10
 
 /* USER CODE END PD */
 
@@ -169,13 +172,22 @@ static void showLives(int lives) {
     Display_print(label);
 }
 
-static void showGameOver(void) {
-    gameState = LOSE;
+static void showScore(int score) {
+    char label[16];
+    snprintf(label, sizeof(label), "Score: %-2d", score);
+    Display_setTextSize(1, 1);
+    Display_setTextColorWithBg(ST7735_WHITE, ST7735_BLACK);
+    Display_setCursor(100, 4);
+    Display_print(label);
+}
+
+static void showRoundEnd(GameState result) {
+    gameState = result;
     Display_fillScreen(ST7735_BLACK);
     Display_setTextSize(2, 2);
     Display_setTextColor(ST7735_WHITE);
-    Display_setCursor(26, 45);
-    Display_print("GAME OVER");
+    Display_setCursor(result == WIN ? 38 : 26, 45);
+    Display_print(result == WIN ? "YOU WIN" : "GAME OVER");
     Display_setTextSize(1, 1);
     Display_setCursor(29, 75);
     Display_print("Press A for menu");
@@ -382,6 +394,7 @@ int main(void)
   int moleSquare = -1;
   int moleRows = 0;
   int lives = STARTING_LIVES;
+  int score = 0;
 
   while (1) {
       uint32_t buttons = TFTShield18_readButtons();
@@ -412,8 +425,10 @@ int main(void)
               moleSquare = -1;
               moleRows = 0;
               lives = STARTING_LIVES;
+              score = 0;
               Display_fillScreen(ST7735_BLACK);
               showLives(lives);
+              showScore(score);
               for (int i = 0; i < BOARD_SIZE; i++) {
                   drawSquare(i, i == selectedSquare, 0);
               }
@@ -459,6 +474,7 @@ int main(void)
           }
 
           if (hit) {
+              score++;
               drawMole(moleSquare, 0);
               moleRows = 0;
               moleSquare = -1;
@@ -496,11 +512,19 @@ int main(void)
               moleChangedAt = HAL_GetTick();
           }
 
-          if (lives == 0) {
-              showGameOver();
+          if (score >= WIN_SCORE) {
+              showRoundEnd(WIN);
           }
-          else if (lives != previousLives) {
-              showLives(lives);
+          else if (lives == 0) {
+              showRoundEnd(LOSE);
+          }
+          else {
+              if (hit) {
+                  showScore(score);
+              }
+              if (lives != previousLives) {
+                  showLives(lives);
+              }
           }
       }
 
