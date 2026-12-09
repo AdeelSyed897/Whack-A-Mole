@@ -60,6 +60,9 @@
 #define BOARD_SIZE 6
 #define SQUARE_SIZE 44
 #define SQUARE_SPACING 52
+#define DEMO_MOLE_SQUARE 4
+#define MOLE_WIDTH 24
+#define MOLE_HEIGHT 20
 #define BUTTON_DEBOUNCE_MS 25U
 #define SELECTION_BEEP_MS 100U
 
@@ -153,11 +156,26 @@ static void showCountdown(uint32_t seconds) {
     Display_print(digit);
 }
 
+static void drawMole(int16_t x, int16_t y) {
+    uint16_t brown = Display_color565(135, 83, 48);
+    uint16_t pink = Display_color565(255, 150, 170);
+
+    Display_fillRect(x + 4, y, 16, 4, brown);
+    Display_fillRect(x, y + 4, MOLE_WIDTH, 16, brown);
+    Display_fillRect(x + 6, y + 7, 2, 3, ST7735_BLACK);
+    Display_fillRect(x + 16, y + 7, 2, 3, ST7735_BLACK);
+    Display_fillRect(x + 10, y + 11, 4, 3, pink);
+    Display_fillRect(x + 10, y + 15, 4, 3, ST7735_WHITE);
+}
+
 static void drawSquare(int index, bool selected) {
     int16_t x = 6 + (index % BOARD_COLUMNS) * SQUARE_SPACING;
     int16_t y = 16 + (index / BOARD_COLUMNS) * SQUARE_SPACING;
 
     Display_fillRect(x, y, SQUARE_SIZE, SQUARE_SIZE, board[index].color);
+    if (index == DEMO_MOLE_SQUARE) {
+        drawMole(x + (SQUARE_SIZE - MOLE_WIDTH) / 2, y + (SQUARE_SIZE - MOLE_HEIGHT) / 2);
+    }
     if (selected) {
         Display_drawRect(x + 3, y + 3, SQUARE_SIZE - 6, SQUARE_SIZE - 6, ST7735_BLACK);
         Display_drawRect(x + 4, y + 4, SQUARE_SIZE - 8, SQUARE_SIZE - 8, ST7735_WHITE);
