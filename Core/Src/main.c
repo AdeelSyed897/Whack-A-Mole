@@ -67,6 +67,7 @@
 #define MOLE_HEIGHT 20
 #define DIFFICULTY_SAMPLE_MS 50U
 #define POT_ADC_COUNTS 4096U
+#define POT_ADC_TIMEOUT_MS 2U
 #define MOLE_STEP_MS 8U
 #define MOLE_TRAVEL_MS (MOLE_HEIGHT * MOLE_STEP_MS)
 #define MOLE_GAP_MS 300U
@@ -122,10 +123,6 @@ static const struct {
     {"Hard", 1600U}
 };
 
-#ifdef HAL_ADC_MODULE_ENABLED
-extern ADC_HandleTypeDef hadc1;
-#endif
-
 GameState gameState = WELCOME;
 uint32_t lastButtonState = TFTSHIELD_BUTTON_ALL;
 
@@ -162,19 +159,56 @@ static void showHighScore(int highScore, int16_t y) {
     Display_print(label);
 }
 
-static unsigned int readDifficulty(unsigned int current) {
-#ifdef HAL_ADC_MODULE_ENABLED
-    if (HAL_ADC_Start(&hadc1) == HAL_OK) {
-        if (HAL_ADC_PollForConversion(&hadc1, 2U) == HAL_OK) {
-            uint32_t sample = HAL_ADC_GetValue(&hadc1);
-            if (sample < POT_ADC_COUNTS) {
-                current = sample * (sizeof(difficulties) / sizeof(difficulties[0])) / POT_ADC_COUNTS;
-            }
+static void initDifficultyAdc(void) {
+    GPIO_InitTypeDef potPin = {0};
+    potPin.Pin = GPIO_PIN_0;
+    potPin.Mode = GPIO_MODE_ANALOG;
+    potPin.Pull = GPIO_NOPULL;
+    HAL_GPIO_Init(GPIOA, &potPin);
+
+    RCC->AHB2ENR |= RCC_AHB2ENR_ADCEN;
+    (void)RCC->AHB2ENR;
+    MODIFY_REG(ADC12_COMMON->CCR, ADC_CCR_CKMODE | ADC_CCR_PRESC, ADC_CCR_CKMODE);
+    MODIFY_REG(ADC1->CR, ADC_CR_DEEPPWD | ADC_CR_ADCALDIF, ADC_CR_ADVREGEN);
+    HAL_Delay(1);  // Let the ADC voltage regulator stabilize.
+
+    ADC1->CFGR = 0;  // 12-bit, right-aligned, one conversion per software trigger.
+    ADC1->SQR1 = 0;  // One regular conversion, with channel 0 at rank 1.
+    ADC1->DIFSEL &= ~ADC_DIFSEL_DIFSEL_0;
+    MODIFY_REG(ADC1->SMPR1, ADC_SMPR1_SMP0, ADC_SMPR1_SMP0);  // 640.5 ADC cycles.
+
+    ADC1->CR |= ADC_CR_ADCAL;
+    uint32_t started = HAL_GetTick();
+    while (ADC1->CR & ADC_CR_ADCAL) {
+        if (HAL_GetTick() - started >= POT_ADC_TIMEOUT_MS) {
+            return;
         }
-        HAL_ADC_Stop(&hadc1);
     }
-#endif
-    return current;
+    HAL_Delay(1);  // Leave at least four ADC clocks between calibration and enable.
+    ADC1->ISR = ADC_ISR_ADRDY;
+    ADC1->CR |= ADC_CR_ADEN;
+}
+
+static unsigned int readDifficulty(unsigned int current) {
+    if (!(ADC1->ISR & ADC_ISR_ADRDY)) {
+        return current;
+    }
+    if (!(ADC1->ISR & ADC_ISR_EOC) && !(ADC1->CR & ADC_CR_ADSTART)) {
+        ADC1->ISR = ADC_ISR_EOS | ADC_ISR_OVR;
+        ADC1->CR |= ADC_CR_ADSTART;
+    }
+    uint32_t started = HAL_GetTick();
+    while (!(ADC1->ISR & ADC_ISR_EOC)) {
+        if (HAL_GetTick() - started >= POT_ADC_TIMEOUT_MS) {
+            return current;
+        }
+    }
+
+    uint32_t sample = ADC1->DR & ADC_DR_RDATA;
+    if (sample >= POT_ADC_COUNTS) {
+        return current;
+    }
+    return sample * (sizeof(difficulties) / sizeof(difficulties[0])) / POT_ADC_COUNTS;
 }
 
 static void showDifficulty(unsigned int difficulty) {
@@ -439,6 +473,7 @@ int main(void)
   TFTShield18_setBacklight(TFTSHIELD_BACKLIGHT_ON);
 
   /* Place extra user setup code here */
+  initDifficultyAdc();
   int highScore = 0;
   unsigned int difficulty = readDifficulty(0);
   uint32_t difficultySampledAt = HAL_GetTick();
