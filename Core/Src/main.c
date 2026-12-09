@@ -62,12 +62,13 @@
 #define SQUARE_SPACING 52
 #define MOLE_WIDTH 24
 #define MOLE_HEIGHT 20
-#define MOLE_VISIBLE_MS 1000U
+#define MOLE_VISIBLE_MS 2500U
 #define MOLE_STEP_MS 8U
 #define MOLE_TRAVEL_MS (MOLE_HEIGHT * MOLE_STEP_MS)
 #define MOLE_GAP_MS 300U
 #define BUTTON_DEBOUNCE_MS 25U
 #define FEEDBACK_BEEP_MS 100U
+#define STARTING_LIVES 3
 
 /* USER CODE END PD */
 
@@ -157,6 +158,27 @@ static void showCountdown(uint32_t seconds) {
     Display_setTextColorWithBg(ST7735_WHITE, ST7735_BLACK);
     Display_setCursor(71, 52);
     Display_print(digit);
+}
+
+static void showLives(int lives) {
+    char label[] = "Lives: 0";
+    label[7] = '0' + lives;
+    Display_setTextSize(1, 1);
+    Display_setTextColorWithBg(ST7735_WHITE, ST7735_BLACK);
+    Display_setCursor(6, 4);
+    Display_print(label);
+}
+
+static void showGameOver(void) {
+    gameState = LOSE;
+    Display_fillScreen(ST7735_BLACK);
+    Display_setTextSize(2, 2);
+    Display_setTextColor(ST7735_WHITE);
+    Display_setCursor(26, 45);
+    Display_print("GAME OVER");
+    Display_setTextSize(1, 1);
+    Display_setCursor(29, 75);
+    Display_print("Press A for menu");
 }
 
 static int16_t squareX(int index) {
@@ -359,6 +381,7 @@ int main(void)
   int selectedSquare = -1;
   int moleSquare = -1;
   int moleRows = 0;
+  int lives = STARTING_LIVES;
 
   while (1) {
       uint32_t buttons = TFTShield18_readButtons();
@@ -388,7 +411,9 @@ int main(void)
               selectedSquare = 0;
               moleSquare = -1;
               moleRows = 0;
+              lives = STARTING_LIVES;
               Display_fillScreen(ST7735_BLACK);
+              showLives(lives);
               for (int i = 0; i < BOARD_SIZE; i++) {
                   drawSquare(i, i == selectedSquare, 0);
               }
@@ -422,11 +447,15 @@ int main(void)
       }
 
       if (gameState == PLAYING) {
+          int previousLives = lives;
           uint32_t elapsed = HAL_GetTick() - moleChangedAt;
           bool swing = (newPresses & TFTSHIELD_BUTTON_2) != 0;
           bool hit = swing && moleSquare == selectedSquare && moleRows > 0 && elapsed < MOLE_VISIBLE_MS;
           if (swing) {
               feedbackNote = hit ? NOTE_G_SHARP : NOTE_B_FLAT;
+              if (!hit) {
+                  lives--;
+              }
           }
 
           if (hit) {
@@ -454,6 +483,9 @@ int main(void)
               if (elapsed >= MOLE_VISIBLE_MS + MOLE_TRAVEL_MS) {
                   moleSquare = -1;
                   moleChangedAt = HAL_GetTick();
+                  if (lives > 0) {
+                      lives--;
+                  }
               }
           }
           else if (moleSquare < 0 && elapsed >= MOLE_GAP_MS) {
@@ -462,6 +494,13 @@ int main(void)
                   moleSquare = (int)(randomNumber % BOARD_SIZE);
               }
               moleChangedAt = HAL_GetTick();
+          }
+
+          if (lives == 0) {
+              showGameOver();
+          }
+          else if (lives != previousLives) {
+              showLives(lives);
           }
       }
 
