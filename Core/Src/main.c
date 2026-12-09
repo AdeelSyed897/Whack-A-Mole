@@ -36,6 +36,12 @@
 
 /* Private typedef -----------------------------------------------------------*/
 /* USER CODE BEGIN PTD */
+  typedef struct {
+      GPIO_TypeDef *port;
+      uint16_t pin;
+      uint16_t color;
+  } BoardSquare;
+
   typedef enum {
       WELCOME,
       COUNTDOWN,
@@ -49,6 +55,11 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
+#define BOARD_COLUMNS 3
+#define BOARD_SIZE 6
+#define SQUARE_SIZE 44
+#define SQUARE_SPACING 52
+#define BUTTON_DEBOUNCE_MS 25U
 
 /* USER CODE END PD */
 
@@ -73,6 +84,16 @@ DMA_HandleTypeDef handle_GPDMA1_Channel7;
 TIM_HandleTypeDef htim1;
 
 /* USER CODE BEGIN PV */
+
+/* Top row: buttons 5, 1, 2. Bottom row: buttons 6, 3, 4. */
+static const BoardSquare board[BOARD_SIZE] = {
+  {GPIOC, GPIO_PIN_10, ST7735_WHITE},
+  {GPIOB, GPIO_PIN_13, ST7735_RED},
+  {GPIOC, GPIO_PIN_12, ST7735_GREEN},
+  {GPIOB, GPIO_PIN_5, ST7735_WHITE},
+  {GPIOB, GPIO_PIN_8, ST7735_BLUE},
+  {GPIOC, GPIO_PIN_11, ST7735_YELLOW}
+};
 
 GameState gameState = WELCOME;
 uint32_t lastButtonState = TFTSHIELD_BUTTON_ALL;
@@ -130,6 +151,39 @@ static void showCountdown(uint32_t seconds) {
     Display_setTextColorWithBg(ST7735_WHITE, ST7735_BLACK);
     Display_setCursor(71, 52);
     Display_print(digit);
+}
+
+static void drawSquare(int index, bool selected) {
+    int16_t x = 6 + (index % BOARD_COLUMNS) * SQUARE_SPACING;
+    int16_t y = 16 + (index / BOARD_COLUMNS) * SQUARE_SPACING;
+
+    Display_fillRect(x, y, SQUARE_SIZE, SQUARE_SIZE, board[index].color);
+    if (selected) {
+        Display_drawRect(x + 3, y + 3, SQUARE_SIZE - 6, SQUARE_SIZE - 6, ST7735_BLACK);
+        Display_drawRect(x + 4, y + 4, SQUARE_SIZE - 8, SQUARE_SIZE - 8, ST7735_WHITE);
+    }
+}
+
+static int readSquarePress(uint32_t now) {
+    static bool rawPressed[BOARD_SIZE];
+    static bool stablePressed[BOARD_SIZE];
+    static uint32_t changedAt[BOARD_SIZE];
+    int pressedSquare = -1;
+
+    for (int i = 0; i < BOARD_SIZE; i++) {
+        bool pressed = HAL_GPIO_ReadPin(board[i].port, board[i].pin) == GPIO_PIN_RESET;
+        if (pressed != rawPressed[i]) {
+            rawPressed[i] = pressed;
+            changedAt[i] = now;
+        }
+        if (pressed != stablePressed[i] && now - changedAt[i] >= BUTTON_DEBOUNCE_MS) {
+            stablePressed[i] = pressed;
+            if (pressed) {
+                pressedSquare = i;
+            }
+        }
+    }
+    return pressedSquare;
 }
 
 /* USER CODE END 0 */
@@ -233,9 +287,11 @@ int main(void)
 
   uint32_t countdownStart = 0;
   uint32_t countdownShown = 0;
+  int selectedSquare = -1;
 
   while (1) {
       uint32_t buttons = TFTShield18_readButtons();
+      int pressedSquare = readSquarePress(HAL_GetTick());
 
       uint32_t newPresses = lastButtonState & ~buttons;
       lastButtonState = buttons;
@@ -257,11 +313,11 @@ int main(void)
           uint32_t elapsedSeconds = (HAL_GetTick() - countdownStart) / 1000U;
           if (elapsedSeconds >= 3U) {
               gameState = PLAYING;
+              selectedSquare = -1;
               Display_fillScreen(ST7735_BLACK);
-              Display_setTextSize(2, 2);
-              Display_setTextColor(ST7735_WHITE);
-              Display_setCursor(20, 50);
-              Display_print("PLAYING!");
+              for (int i = 0; i < BOARD_SIZE; i++) {
+                  drawSquare(i, false);
+              }
           }
           else {
               uint32_t secondsLeft = 3U - elapsedSeconds;
@@ -270,6 +326,14 @@ int main(void)
                   countdownShown = secondsLeft;
               }
           }
+      }
+
+      if (gameState == PLAYING && pressedSquare >= 0 && pressedSquare != selectedSquare) {
+          if (selectedSquare >= 0) {
+              drawSquare(selectedSquare, false);
+          }
+          selectedSquare = pressedSquare;
+          drawSquare(selectedSquare, true);
       }
 
     /* USER CODE END WHILE */
@@ -634,6 +698,12 @@ static void MX_GPIO_Init(void)
   HAL_GPIO_Init(DISP_CS_GPIO_Port, &GPIO_InitStruct);
 
   /* USER CODE BEGIN MX_GPIO_Init_2 */
+  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
+  GPIO_InitStruct.Pull = GPIO_PULLUP;
+  GPIO_InitStruct.Pin = GPIO_PIN_5 | GPIO_PIN_8 | GPIO_PIN_13;
+  HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
+  GPIO_InitStruct.Pin = GPIO_PIN_10 | GPIO_PIN_11 | GPIO_PIN_12;
+  HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
 
   /* USER CODE END MX_GPIO_Init_2 */
 }
