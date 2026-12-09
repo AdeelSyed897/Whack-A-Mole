@@ -422,8 +422,7 @@ int main(void)
       }
 
       if (gameState == PLAYING) {
-          uint32_t now = HAL_GetTick();
-          uint32_t elapsed = now - moleChangedAt;
+          uint32_t elapsed = HAL_GetTick() - moleChangedAt;
           bool swing = (newPresses & TFTSHIELD_BUTTON_2) != 0;
           bool hit = swing && moleSquare == selectedSquare && moleRows > 0 && elapsed < MOLE_VISIBLE_MS;
           if (swing) {
@@ -431,11 +430,12 @@ int main(void)
           }
 
           if (hit) {
-              elapsed = MOLE_VISIBLE_MS + (MOLE_HEIGHT - moleRows) * MOLE_STEP_MS;
-              moleChangedAt = now - elapsed;
+              drawMole(moleSquare, 0);
+              moleRows = 0;
+              moleSquare = -1;
+              moleChangedAt = HAL_GetTick();
           }
-
-          if (moleSquare >= 0) {
+          else if (moleSquare >= 0) {
               int nextRows = MOLE_HEIGHT;
               if (elapsed < MOLE_TRAVEL_MS) {
                   nextRows = (int)(elapsed / MOLE_STEP_MS);
