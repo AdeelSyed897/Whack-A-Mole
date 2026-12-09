@@ -68,8 +68,6 @@
 #define DIFFICULTY_SAMPLE_MS 50U
 #define POT_ADC_COUNTS 4096U
 #define POT_ADC_TIMEOUT_MS 2U
-#define POT_ADC_NOT_READY (-1)
-#define POT_ADC_TIMEOUT (-2)
 #define MOLE_STEP_MS 8U
 #define MOLE_TRAVEL_MS (MOLE_HEIGHT * MOLE_STEP_MS)
 #define MOLE_GAP_MS 300U
@@ -122,7 +120,7 @@ static const struct {
 } difficulties[] = {
     {"Easy", 2500U},
     {"Medium", 2000U},
-    {"Hard", 1600U}
+    {"Hard", 1000U}
 };
 
 GameState gameState = WELCOME;
@@ -194,7 +192,7 @@ static void initDifficultyAdc(void) {
 
 static int readPotentiometer(void) {
     if (!(ADC1->ISR & ADC_ISR_ADRDY)) {
-        return POT_ADC_NOT_READY;
+        return -1;
     }
     if (!(ADC1->ISR & ADC_ISR_EOC) && !(ADC1->CR & ADC_CR_ADSTART)) {
         ADC1->ISR = ADC_ISR_EOS | ADC_ISR_OVR;
@@ -203,7 +201,7 @@ static int readPotentiometer(void) {
     uint32_t started = HAL_GetTick();
     while (!(ADC1->ISR & ADC_ISR_EOC)) {
         if (HAL_GetTick() - started >= POT_ADC_TIMEOUT_MS) {
-            return POT_ADC_TIMEOUT;
+            return -1;
         }
     }
 
@@ -217,28 +215,16 @@ static unsigned int difficultyForReading(int reading, unsigned int current) {
     return (unsigned int)reading * (sizeof(difficulties) / sizeof(difficulties[0])) / POT_ADC_COUNTS;
 }
 
-static void showDifficulty(unsigned int difficulty, int reading) {
+static void showDifficulty(unsigned int difficulty) {
     char label[24];
     snprintf(label, sizeof(label), "Difficulty: %-6s", difficulties[difficulty].label);
     Display_setTextSize(1, 1);
     Display_setTextColorWithBg(ST7735_WHITE, ST7735_BLACK);
     Display_setCursor(26, 81);
     Display_print(label);
-
-    if (reading == POT_ADC_NOT_READY) {
-        snprintf(label, sizeof(label), "ADC: not ready");
-    }
-    else if (reading == POT_ADC_TIMEOUT) {
-        snprintf(label, sizeof(label), "ADC: timed out");
-    }
-    else {
-        snprintf(label, sizeof(label), "ADC: %-9d", reading);
-    }
-    Display_setCursor(38, 110);
-    Display_print(label);
 }
 
-static void showWelcome(int highScore, unsigned int difficulty, int reading) {
+static void showWelcome(int highScore, unsigned int difficulty) {
     gameState = WELCOME;
     buzzerDisable(&buzzer1);
 
@@ -253,7 +239,7 @@ static void showWelcome(int highScore, unsigned int difficulty, int reading) {
     Display_setCursor(32, 48);
     Display_print("ECE 2049 - Lab 3");
     showHighScore(highScore, 68);
-    showDifficulty(difficulty, reading);
+    showDifficulty(difficulty);
 
     Display_setTextColor(ST7735_YELLOW);
     Display_setCursor(32, 95);
@@ -493,11 +479,10 @@ int main(void)
   /* Place extra user setup code here */
   initDifficultyAdc();
   int highScore = 0;
-  int potReading = readPotentiometer();
-  unsigned int difficulty = difficultyForReading(potReading, 0);
+  unsigned int difficulty = difficultyForReading(readPotentiometer(), 0);
   uint32_t difficultySampledAt = HAL_GetTick();
   uint32_t moleVisibleMs = difficulties[difficulty].moleVisibleMs;
-  showWelcome(highScore, difficulty, potReading);
+  showWelcome(highScore, difficulty);
 
   uint32_t countdownStart = 0;
   uint32_t countdownShown = 0;
@@ -519,12 +504,11 @@ int main(void)
       lastButtonState = buttons;
 
       if (gameState == WELCOME && HAL_GetTick() - difficultySampledAt >= DIFFICULTY_SAMPLE_MS) {
-          int reading = readPotentiometer();
+          unsigned int updatedDifficulty = difficultyForReading(readPotentiometer(), difficulty);
           difficultySampledAt = HAL_GetTick();
-          if (reading != potReading) {
-              potReading = reading;
-              difficulty = difficultyForReading(potReading, difficulty);
-              showDifficulty(difficulty, potReading);
+          if (updatedDifficulty != difficulty) {
+              difficulty = updatedDifficulty;
+              showDifficulty(difficulty);
           }
       }
 
@@ -538,10 +522,9 @@ int main(void)
               countdownStart = HAL_GetTick();
           }
           else {
-              potReading = readPotentiometer();
-              difficulty = difficultyForReading(potReading, difficulty);
+              difficulty = difficultyForReading(readPotentiometer(), difficulty);
               difficultySampledAt = HAL_GetTick();
-              showWelcome(highScore, difficulty, potReading);
+              showWelcome(highScore, difficulty);
           }
       }
 
