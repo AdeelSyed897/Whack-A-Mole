@@ -85,7 +85,7 @@
 #define FEEDBACK_BEEP_MS 100U
 #define ROUND_TUNE_LENGTH 3
 #define STARTING_LIVES 3
-#define WIN_SCORE 5
+#define WIN_SCORE 10
 
 /* USER CODE END PD */
 
@@ -663,9 +663,7 @@ int main(void)
           if (updateMole(&regularMole, now) && lives > 0) {
               lives--;
           }
-          if (updateMole(&goldenMole, now) && lives > 0) {
-              lives--;
-          }
+          updateMole(&goldenMole, now);
 
           if (regularMole.square < 0 && goldenMole.square < 0) {
               if (hadMoles) {
