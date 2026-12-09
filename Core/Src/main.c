@@ -30,7 +30,6 @@
 #include "stm32h5xx_hal.h"
 
 #include "buzzer.h"
-#include "stopwatch.h"
 #include "stm32h5xx_hal_tim.h"
 
 /* USER CODE END Includes */
@@ -122,6 +121,15 @@ void showWelcome(void) {
     Display_setTextColor(ST7735_YELLOW);
     Display_setCursor(32, 95);
     Display_print("Press A to Start");
+}
+
+static void showCountdown(uint32_t seconds) {
+    char digit[] = { "0123"[seconds], '\0' };
+
+    Display_setTextSize(3, 3);
+    Display_setTextColorWithBg(ST7735_WHITE, ST7735_BLACK);
+    Display_setCursor(71, 52);
+    Display_print(digit);
 }
 
 /* USER CODE END 0 */
@@ -223,6 +231,9 @@ int main(void)
   /* Place extra user setup code here */
   showWelcome();
 
+  uint32_t countdownStart = 0;
+  uint32_t countdownShown = 0;
+
   while (1) {
       uint32_t buttons = TFTShield18_readButtons();
 
@@ -231,8 +242,21 @@ int main(void)
 
       if (newPresses & TFTSHIELD_BUTTON_1) {
           if (gameState == WELCOME) {
-              gameState = PLAYING;
+              gameState = COUNTDOWN;
+              Display_fillScreen(ST7735_BLACK);
+              showCountdown(3);
+              countdownShown = 3;
+              countdownStart = HAL_GetTick();
+          }
+          else {
+              showWelcome();
+          }
+      }
 
+      if (gameState == COUNTDOWN) {
+          uint32_t elapsedSeconds = (HAL_GetTick() - countdownStart) / 1000U;
+          if (elapsedSeconds >= 3U) {
+              gameState = PLAYING;
               Display_fillScreen(ST7735_BLACK);
               Display_setTextSize(2, 2);
               Display_setTextColor(ST7735_WHITE);
@@ -240,7 +264,11 @@ int main(void)
               Display_print("PLAYING!");
           }
           else {
-              showWelcome();
+              uint32_t secondsLeft = 3U - elapsedSeconds;
+              if (secondsLeft != countdownShown) {
+                  showCountdown(secondsLeft);
+                  countdownShown = secondsLeft;
+              }
           }
       }
 
