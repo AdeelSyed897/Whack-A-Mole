@@ -205,6 +205,24 @@ static int readSquarePress(uint32_t now) {
     return pressedSquare;
 }
 
+static int joystickDestination(int selectedSquare, uint32_t newPresses) {
+    int column = selectedSquare % BOARD_COLUMNS;
+
+    if ((newPresses & TFTSHIELD_BUTTON_UP) && selectedSquare >= BOARD_COLUMNS) {
+        return selectedSquare - BOARD_COLUMNS;
+    }
+    if ((newPresses & TFTSHIELD_BUTTON_DOWN) && selectedSquare + BOARD_COLUMNS < BOARD_SIZE) {
+        return selectedSquare + BOARD_COLUMNS;
+    }
+    if ((newPresses & TFTSHIELD_BUTTON_LEFT) && column > 0) {
+        return selectedSquare - 1;
+    }
+    if ((newPresses & TFTSHIELD_BUTTON_RIGHT) && column < BOARD_COLUMNS - 1) {
+        return selectedSquare + 1;
+    }
+    return -1;
+}
+
 /* USER CODE END 0 */
 
 /**
@@ -335,11 +353,11 @@ int main(void)
           uint32_t elapsedSeconds = (HAL_GetTick() - countdownStart) / 1000U;
           if (elapsedSeconds >= 3U) {
               gameState = PLAYING;
-              selectedSquare = -1;
+              selectedSquare = 0;
               moleSquare = -1;
               Display_fillScreen(ST7735_BLACK);
               for (int i = 0; i < BOARD_SIZE; i++) {
-                  drawSquare(i, false, false);
+                  drawSquare(i, i == selectedSquare, false);
               }
               moleChangedAt = HAL_GetTick();
           }
@@ -356,11 +374,13 @@ int main(void)
           buzzerDisable(&buzzer1);
       }
 
+      if (gameState == PLAYING && pressedSquare < 0) {
+          pressedSquare = joystickDestination(selectedSquare, newPresses);
+      }
+
       if (gameState == PLAYING && pressedSquare >= 0) {
           if (pressedSquare != selectedSquare) {
-              if (selectedSquare >= 0) {
-                  drawSquare(selectedSquare, false, selectedSquare == moleSquare);
-              }
+              drawSquare(selectedSquare, false, selectedSquare == moleSquare);
               selectedSquare = pressedSquare;
               drawSquare(selectedSquare, true, selectedSquare == moleSquare);
           }
