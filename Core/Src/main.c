@@ -176,6 +176,7 @@ static void initDifficultyAdc(void) {
 
     ADC1->CFGR = 0;  // 12-bit, right-aligned, one conversion per software trigger.
     ADC1->SQR1 = 0;  // One regular conversion, with channel 0 at rank 1.
+    ADC1->OR |= ADC_OR_OP0;  // Connect the PA0 analog input to channel 0.
     ADC1->DIFSEL &= ~ADC_DIFSEL_DIFSEL_0;
     MODIFY_REG(ADC1->SMPR1, ADC_SMPR1_SMP0, ADC_SMPR1_SMP0);  // 640.5 ADC cycles.
 
