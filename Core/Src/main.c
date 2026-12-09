@@ -40,6 +40,7 @@
       GPIO_TypeDef *port;
       uint16_t pin;
       uint16_t color;
+      Note note;
   } BoardSquare;
 
   typedef enum {
@@ -60,6 +61,7 @@
 #define SQUARE_SIZE 44
 #define SQUARE_SPACING 52
 #define BUTTON_DEBOUNCE_MS 25U
+#define SELECTION_BEEP_MS 100U
 
 /* USER CODE END PD */
 
@@ -85,14 +87,14 @@ TIM_HandleTypeDef htim1;
 
 /* USER CODE BEGIN PV */
 
-/* Top row: buttons 5, 1, 2. Bottom row: buttons 6, 3, 4. */
+/* Top row: buttons 6, 5, 4. Bottom row: buttons 3, 2, 1. */
 static const BoardSquare board[BOARD_SIZE] = {
-  {GPIOC, GPIO_PIN_10, ST7735_WHITE},
-  {GPIOB, GPIO_PIN_13, ST7735_RED},
-  {GPIOC, GPIO_PIN_12, ST7735_GREEN},
-  {GPIOB, GPIO_PIN_5, ST7735_WHITE},
-  {GPIOB, GPIO_PIN_8, ST7735_BLUE},
-  {GPIOC, GPIO_PIN_11, ST7735_YELLOW}
+  {GPIOB, GPIO_PIN_5,  ST7735_WHITE,  NOTE_A},
+  {GPIOC, GPIO_PIN_10, ST7735_WHITE,  NOTE_G},
+  {GPIOC, GPIO_PIN_11, ST7735_YELLOW, NOTE_F},
+  {GPIOB, GPIO_PIN_8,  ST7735_BLUE,   NOTE_E},
+  {GPIOC, GPIO_PIN_12, ST7735_GREEN,  NOTE_D},
+  {GPIOB, GPIO_PIN_13, ST7735_RED,    NOTE_C}
 };
 
 GameState gameState = WELCOME;
@@ -103,8 +105,6 @@ Buzzer buzzer1 = {
   TIM_CHANNEL_1,
   false
 };
-
-extern Note const chromaticScale[NUM_NOTES];
 
 /* USER CODE END PV */
 
@@ -287,6 +287,7 @@ int main(void)
 
   uint32_t countdownStart = 0;
   uint32_t countdownShown = 0;
+  uint32_t beepStarted = 0;
   int selectedSquare = -1;
 
   while (1) {
@@ -328,12 +329,24 @@ int main(void)
           }
       }
 
-      if (gameState == PLAYING && pressedSquare >= 0 && pressedSquare != selectedSquare) {
-          if (selectedSquare >= 0) {
-              drawSquare(selectedSquare, false);
+      if (buzzer1.currBuzzerState && HAL_GetTick() - beepStarted >= SELECTION_BEEP_MS) {
+          buzzerDisable(&buzzer1);
+      }
+
+      if (gameState == PLAYING && pressedSquare >= 0) {
+          if (pressedSquare != selectedSquare) {
+              if (selectedSquare >= 0) {
+                  drawSquare(selectedSquare, false);
+              }
+              selectedSquare = pressedSquare;
+              drawSquare(selectedSquare, true);
           }
-          selectedSquare = pressedSquare;
-          drawSquare(selectedSquare, true);
+
+          buzzerSetNote(&buzzer1, board[pressedSquare].note, 1);
+          if (!buzzer1.currBuzzerState) {
+              buzzerEnable(&buzzer1);
+          }
+          beepStarted = HAL_GetTick();
       }
 
     /* USER CODE END WHILE */
