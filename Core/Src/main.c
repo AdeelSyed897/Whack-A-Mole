@@ -71,7 +71,7 @@
 #define BUTTON_DEBOUNCE_MS 25U
 #define FEEDBACK_BEEP_MS 100U
 #define STARTING_LIVES 3
-#define WIN_SCORE 10
+#define WIN_SCORE 5
 
 /* USER CODE END PD */
 
