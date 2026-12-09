@@ -60,9 +60,10 @@
 #define BOARD_SIZE 6
 #define SQUARE_SIZE 44
 #define SQUARE_SPACING 52
-#define DEMO_MOLE_SQUARE 4
 #define MOLE_WIDTH 24
 #define MOLE_HEIGHT 20
+#define MOLE_VISIBLE_MS 1000U
+#define MOLE_GAP_MS 300U
 #define BUTTON_DEBOUNCE_MS 25U
 #define SELECTION_BEEP_MS 100U
 
@@ -168,12 +169,12 @@ static void drawMole(int16_t x, int16_t y) {
     Display_fillRect(x + 10, y + 15, 4, 3, ST7735_WHITE);
 }
 
-static void drawSquare(int index, bool selected) {
+static void drawSquare(int index, bool selected, bool hasMole) {
     int16_t x = 6 + (index % BOARD_COLUMNS) * SQUARE_SPACING;
     int16_t y = 16 + (index / BOARD_COLUMNS) * SQUARE_SPACING;
 
     Display_fillRect(x, y, SQUARE_SIZE, SQUARE_SIZE, board[index].color);
-    if (index == DEMO_MOLE_SQUARE) {
+    if (hasMole) {
         drawMole(x + (SQUARE_SIZE - MOLE_WIDTH) / 2, y + (SQUARE_SIZE - MOLE_HEIGHT) / 2);
     }
     if (selected) {
@@ -306,7 +307,9 @@ int main(void)
   uint32_t countdownStart = 0;
   uint32_t countdownShown = 0;
   uint32_t beepStarted = 0;
+  uint32_t moleChangedAt = 0;
   int selectedSquare = -1;
+  int moleSquare = -1;
 
   while (1) {
       uint32_t buttons = TFTShield18_readButtons();
@@ -333,10 +336,12 @@ int main(void)
           if (elapsedSeconds >= 3U) {
               gameState = PLAYING;
               selectedSquare = -1;
+              moleSquare = -1;
               Display_fillScreen(ST7735_BLACK);
               for (int i = 0; i < BOARD_SIZE; i++) {
-                  drawSquare(i, false);
+                  drawSquare(i, false, false);
               }
+              moleChangedAt = HAL_GetTick();
           }
           else {
               uint32_t secondsLeft = 3U - elapsedSeconds;
@@ -354,10 +359,10 @@ int main(void)
       if (gameState == PLAYING && pressedSquare >= 0) {
           if (pressedSquare != selectedSquare) {
               if (selectedSquare >= 0) {
-                  drawSquare(selectedSquare, false);
+                  drawSquare(selectedSquare, false, selectedSquare == moleSquare);
               }
               selectedSquare = pressedSquare;
-              drawSquare(selectedSquare, true);
+              drawSquare(selectedSquare, true, selectedSquare == moleSquare);
           }
 
           buzzerSetNote(&buzzer1, board[pressedSquare].note, 1);
@@ -365,6 +370,23 @@ int main(void)
               buzzerEnable(&buzzer1);
           }
           beepStarted = HAL_GetTick();
+      }
+
+      if (gameState == PLAYING) {
+          uint32_t elapsed = HAL_GetTick() - moleChangedAt;
+          if (moleSquare >= 0 && elapsed >= MOLE_VISIBLE_MS) {
+              drawSquare(moleSquare, moleSquare == selectedSquare, false);
+              moleSquare = -1;
+              moleChangedAt = HAL_GetTick();
+          }
+          else if (moleSquare < 0 && elapsed >= MOLE_GAP_MS) {
+              uint32_t randomNumber;
+              if (HAL_RNG_GenerateRandomNumber(&hrng, &randomNumber) == HAL_OK) {
+                  moleSquare = (int)(randomNumber % BOARD_SIZE);
+                  drawSquare(moleSquare, moleSquare == selectedSquare, true);
+              }
+              moleChangedAt = HAL_GetTick();
+          }
       }
 
     /* USER CODE END WHILE */
