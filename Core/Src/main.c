@@ -65,7 +65,7 @@
 #define MOLE_VISIBLE_MS 1000U
 #define MOLE_GAP_MS 300U
 #define BUTTON_DEBOUNCE_MS 25U
-#define SELECTION_BEEP_MS 100U
+#define FEEDBACK_BEEP_MS 100U
 
 /* USER CODE END PD */
 
@@ -332,6 +332,7 @@ int main(void)
   while (1) {
       uint32_t buttons = TFTShield18_readButtons();
       int pressedSquare = readSquarePress(HAL_GetTick());
+      Note feedbackNote = 0;
 
       uint32_t newPresses = lastButtonState & ~buttons;
       lastButtonState = buttons;
@@ -370,7 +371,7 @@ int main(void)
           }
       }
 
-      if (buzzer1.currBuzzerState && HAL_GetTick() - beepStarted >= SELECTION_BEEP_MS) {
+      if (buzzer1.currBuzzerState && HAL_GetTick() - beepStarted >= FEEDBACK_BEEP_MS) {
           buzzerDisable(&buzzer1);
       }
 
@@ -385,16 +386,18 @@ int main(void)
               drawSquare(selectedSquare, true, selectedSquare == moleSquare);
           }
 
-          buzzerSetNote(&buzzer1, board[pressedSquare].note, 1);
-          if (!buzzer1.currBuzzerState) {
-              buzzerEnable(&buzzer1);
-          }
-          beepStarted = HAL_GetTick();
+          feedbackNote = board[pressedSquare].note;
       }
 
       if (gameState == PLAYING) {
           uint32_t elapsed = HAL_GetTick() - moleChangedAt;
-          if (moleSquare >= 0 && elapsed >= MOLE_VISIBLE_MS) {
+          bool swing = (newPresses & TFTSHIELD_BUTTON_2) != 0;
+          bool hit = swing && moleSquare == selectedSquare && elapsed < MOLE_VISIBLE_MS;
+          if (swing) {
+              feedbackNote = hit ? NOTE_G_SHARP : NOTE_B_FLAT;
+          }
+
+          if (moleSquare >= 0 && (hit || elapsed >= MOLE_VISIBLE_MS)) {
               drawSquare(moleSquare, moleSquare == selectedSquare, false);
               moleSquare = -1;
               moleChangedAt = HAL_GetTick();
@@ -407,6 +410,14 @@ int main(void)
               }
               moleChangedAt = HAL_GetTick();
           }
+      }
+
+      if (feedbackNote != 0) {
+          buzzerSetNote(&buzzer1, feedbackNote, 1);
+          if (!buzzer1.currBuzzerState) {
+              buzzerEnable(&buzzer1);
+          }
+          beepStarted = HAL_GetTick();
       }
 
     /* USER CODE END WHILE */
