@@ -23,6 +23,7 @@
 /* USER CODE BEGIN Includes */
 
 #include <stdio.h>
+#include <string.h>
 
 #include "Adafruit_ST7735_Macros.h"
 #include "Adafruit_TFTShield18_Macros.h"
@@ -134,7 +135,16 @@ static void MX_TIM1_Init(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-void showWelcome(void) {
+static void showHighScore(int highScore, int16_t y) {
+    char label[24];
+    snprintf(label, sizeof(label), "High score: %d", highScore);
+    Display_setTextSize(1, 1);
+    Display_setTextColor(ST7735_WHITE);
+    Display_setCursor((Display_width() - 6 * (int16_t)strlen(label)) / 2, y);
+    Display_print(label);
+}
+
+static void showWelcome(int highScore) {
     gameState = WELCOME;
     buzzerDisable(&buzzer1);
 
@@ -148,6 +158,7 @@ void showWelcome(void) {
     Display_setTextSize(1, 1);
     Display_setCursor(32, 48);
     Display_print("ECE 2049 - Lab 3");
+    showHighScore(highScore, 68);
 
     Display_setTextColor(ST7735_YELLOW);
     Display_setCursor(32, 95);
@@ -181,7 +192,7 @@ static void showScore(int score) {
     Display_print(label);
 }
 
-static void showRoundEnd(GameState result) {
+static void showRoundEnd(GameState result, int highScore) {
     gameState = result;
     Display_fillScreen(ST7735_BLACK);
     Display_setTextSize(2, 2);
@@ -191,6 +202,7 @@ static void showRoundEnd(GameState result) {
     Display_setTextSize(1, 1);
     Display_setCursor(29, 75);
     Display_print("Press A for menu");
+    showHighScore(highScore, 95);
 }
 
 static int16_t squareX(int index) {
@@ -384,7 +396,8 @@ int main(void)
   TFTShield18_setBacklight(TFTSHIELD_BACKLIGHT_ON);
 
   /* Place extra user setup code here */
-  showWelcome();
+  int highScore = 0;
+  showWelcome(highScore);
 
   uint32_t countdownStart = 0;
   uint32_t countdownShown = 0;
@@ -413,7 +426,7 @@ int main(void)
               countdownStart = HAL_GetTick();
           }
           else {
-              showWelcome();
+              showWelcome(highScore);
           }
       }
 
@@ -475,6 +488,9 @@ int main(void)
 
           if (hit) {
               score++;
+              if (score > highScore) {
+                  highScore = score;
+              }
               drawMole(moleSquare, 0);
               moleRows = 0;
               moleSquare = -1;
@@ -513,10 +529,10 @@ int main(void)
           }
 
           if (score >= WIN_SCORE) {
-              showRoundEnd(WIN);
+              showRoundEnd(WIN, highScore);
           }
           else if (lives == 0) {
-              showRoundEnd(LOSE);
+              showRoundEnd(LOSE, highScore);
           }
           else {
               if (hit) {
